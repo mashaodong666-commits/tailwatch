@@ -379,6 +379,9 @@ def evaluate(card, prev, trades, thresholds=THRESHOLDS):
         return alerts
     ts = card["ts"]
     sym = card["symbol"]
+    # Replay mode estimates 24h volume from one 15m candle (see run_replay);
+    # label it wherever it appears so it is never read as a direct API figure.
+    vol_label = " (estimated)" if pool.get("volume_24h_estimated") else ""
 
     if prev and prev["reserve_usd"] > 0:
         drop = (1 - pool["reserve_usd"] / prev["reserve_usd"]) * 100
@@ -389,7 +392,7 @@ def evaluate(card, prev, trades, thresholds=THRESHOLDS):
                 f"Reserve fell from {fmt_usd(prev['reserve_usd'])} to "
                 f"{fmt_usd(pool['reserve_usd'])} on {pool['dex']} "
                 f"(pool {pool['name']}). 24h volume is "
-                f"{fmt_usd(pool['volume_24h_usd'])}.",
+                f"{fmt_usd(pool['volume_24h_usd'])}{vol_label}.",
             ))
     if prev and prev["price_usd"] > 0:
         drop = (1 - pool["price_usd"] / prev["price_usd"]) * 100
@@ -400,7 +403,7 @@ def evaluate(card, prev, trades, thresholds=THRESHOLDS):
                 f"Price fell from ${prev['price_usd']:.8f} to "
                 f"${pool['price_usd']:.8f}. Pool reserve is "
                 f"{fmt_usd(pool['reserve_usd'])}; 24h volume "
-                f"{fmt_usd(pool['volume_24h_usd'])}.",
+                f"{fmt_usd(pool['volume_24h_usd'])}{vol_label}.",
             ))
     # The API itself reports 1h price change — usable even with no history.
     if pool["price_change_1h_pct"] <= -thresholds["price_crash_pct_1h"] and not prev:
@@ -411,7 +414,7 @@ def evaluate(card, prev, trades, thresholds=THRESHOLDS):
             f"{pool['price_change_1h_pct']:.1f}% and 24h change of "
             f"{pool['price_change_24h_pct']:.1f}%. Pool reserve is "
             f"{fmt_usd(pool['reserve_usd'])}; 24h volume "
-            f"{fmt_usd(pool['volume_24h_usd'])}.",
+            f"{fmt_usd(pool['volume_24h_usd'])}{vol_label}.",
         ))
     if pool["reserve_usd"] > 0:
         for t in trades:
@@ -441,7 +444,7 @@ def evaluate(card, prev, trades, thresholds=THRESHOLDS):
         alerts.append(make_alert(
             ts, card, "dead_pool", "warning",
             f"{sym} pool had no trades in 24h",
-            f"24h volume is {fmt_usd(pool['volume_24h_usd'])} with "
+            f"24h volume is {fmt_usd(pool['volume_24h_usd'])}{vol_label} with "
             f"{fmt_usd(pool['reserve_usd'])} reserve remaining on {pool['dex']}.",
         ))
     return alerts
@@ -492,6 +495,9 @@ def run_replay():
             "address": data["pool_address"], "name": data["pool_name"],
             "dex": data["dex"], "reserve_usd": data["reserve_usd_at_capture"],
             "volume_24h_usd": sum(c["volume_usd"] for c in candles),
+            # Per-candle replay volume below is estimated (15m x 96), not a
+            # direct API 24h figure; evaluate() labels it "(estimated)".
+            "volume_24h_estimated": True,
             "price_usd": candles[-1]["close"] if candles else 0,
             "price_change_1h_pct": 0.0, "price_change_24h_pct": 0.0,
             "coingecko_url":
@@ -502,6 +508,8 @@ def run_replay():
     for i, candle in enumerate(candles):
         card["ts"] = candle["ts"]
         card["pool"]["price_usd"] = candle["close"]
+        # Estimated 24h volume: this 15-minute candle's volume x 96.
+        # Labeled "(estimated)" in alert text via volume_24h_estimated.
         card["pool"]["volume_24h_usd"] = candle["volume_usd"] * 96
         prev = None
         if i >= 4:  # candle 1h earlier (15m x 4)
@@ -570,8 +578,10 @@ canvas{width:100%;height:180px;background:var(--card);border:1px solid var(--lin
 <h1>TailWatch<span class="dot">.</span></h1>
 <p class="sub">An autonomous sentinel for your long-tail Solana bags. It
 inventories your wallet, watches each token's main liquidity pool around the
-clock, and fires alerts whose every number is template-filled from live API
-data — never invented by a model. <b>Data by CoinGecko API.</b></p>
+clock, and fires alerts whose every number is template-filled from API
+data — never invented by a model. (One labeled exception: replay-mode 24h
+volume is estimated from a 15-minute candle; see the replay note below.)
+<b>Data by CoinGecko API.</b></p>
 
 <div class="bar">
   <input id="addr" placeholder="Paste a Solana wallet address…">
@@ -591,6 +601,9 @@ data — never invented by a model. <b>Data by CoinGecko API.</b></p>
 
 <h2>Replay: a real crash, re-watched by the sentinel</h2>
 <p class="mut small" id="replayNote">Loading captured history…</p>
+<p class="mut small">Note: in replay alerts, "24h volume" is <b>estimated</b>
+from the current 15-minute candle's volume × 96 — it is not a direct
+CoinGecko API 24h figure. Live-mode 24h volume comes straight from the API.</p>
 <canvas id="chart" width="1040" height="360"></canvas>
 <div id="replayAlerts" style="margin-top:14px"></div>
 

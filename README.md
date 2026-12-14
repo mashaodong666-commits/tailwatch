@@ -11,7 +11,11 @@ liquidity draining, price in free fall, a whale dumping, supply
 concentrating into fewer hands, or a pool going dead.
 
 Its defining contract: **grounded numbers**. Every figure in every alert is
-template-filled from a live API return value. A language model may add one
+template-filled from an API return value. One labeled exception: in replay
+mode, "24h volume" is *estimated* from the current 15-minute candle's volume
+× 96 (the API does not expose a historical 24h volume for that moment), and
+alert text marks it "(estimated)". Live-mode 24h volume comes straight from
+the API. A language model may add one
 qualitative interpretation sentence; it is never allowed to produce a
 number (the prompt forbids digits, and digit-containing output is rejected).
 Each alert links back to the CoinGecko pool page and, for trade alerts, the
@@ -35,7 +39,9 @@ exact Solscan transaction — click and verify.
    trades captured from the CoinGecko Onchain API during an actual crash
    (TWO/SOL, −71% drawdown in 24h on 2026-12-11). The page replays that
    history through the *same* rules engine, so judges can see the sentinel
-   catch a real event without waiting for live markets to misbehave.
+   catch a real event without waiting for live markets to misbehave. In
+   replay alerts, 24h volume is estimated (15-minute candle volume × 96) and
+   labeled "(estimated)" — it is not a direct API 24h figure.
    Regenerate it any time with `python3 build_replay.py [pool_address]`.
 
 ### Alert rules
@@ -72,7 +78,9 @@ without it, built-in template interpretations are used).
 ## How CoinGecko API is used
 
 CoinGecko is the product's data core — every pool number on the page and in
-every alert comes from the **CoinGecko Onchain API**
+every alert comes from the **CoinGecko Onchain API** (with the one labeled
+exception above: replay-mode 24h volume is estimated from a captured
+15-minute candle, × 96)
 (`pro-api.coingecko.com/api/v3/onchain`, Pro key via `x-cg-pro-api-key`):
 
 | Endpoint | Used for |
